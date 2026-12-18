@@ -404,10 +404,11 @@ class $modify(PhotoImporterEditorUI, EditorUI) {
         menu->setZOrder(999);
 
         auto button = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Import Image", "goldFont.fnt", "GJ_button_01.png", 0.8f),
+            ButtonSprite::create("Import", "goldFont.fnt", "GJ_button_01.png", 0.55f),
             this,
             menu_selector(PhotoImporterEditorUI::onImportImage)
         );
+        button->setScale(0.7f);
         button->setID("photo-importer-button"_spr);
         button->setPosition({
             95.f,
