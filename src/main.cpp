@@ -364,8 +364,7 @@ namespace {
             fmt::format(
                 "Imported image as {} editable objects.\n\n"
                 "Smart palette: {} colors with gradient dithering. "
-                "Area averaging and palette-aware merging are enabled.", created, palette.size(),
-                created
+                "Area averaging and palette-aware merging are enabled.", created, palette.size()
             ),
             "Nice!"
         )->show();
