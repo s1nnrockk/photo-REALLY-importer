@@ -27,14 +27,14 @@ namespace {
     }
 
     bool same(Pixel a, Pixel b) {
-        return a.r == b.r && a.g == b.g && a.b == b.b;
+        return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
     }
 
     void showImportError(const std::string& message) {
         FLAlertLayer::create("Photo Importer", message, "OK")->show();
     }
 
-    void importImage(EditorUI* editor, const std::filesystem::path& path) {
+    void importImage(EditorUI* editor, const asp::fs::Path& path) {
         if (!editor || !editor->m_editorLayer) return;
 
         auto image = new cocos2d::CCImage();
@@ -46,9 +46,9 @@ namespace {
 
         const int sourceW = static_cast<int>(image->getWidth());
         const int sourceH = static_cast<int>(image->getHeight());
-        const auto* data = image->getData();
+        const auto* data = image->getData();\n        const int channels = image->getBitPerPixel() / 8;
 
-        if (!data || sourceW <= 0 || sourceH <= 0) {
+        if (!data || sourceW <= 0 || sourceH <= 0 || (channels != 3 && channels != 4)) {
             image->release();
             showImportError("The selected image is empty or unsupported.");
             return;
