@@ -41,6 +41,174 @@ namespace {
         return std::sqrt(0.30f * dr * dr + 0.59f * dg * dg + 0.11f * db * db);
     }
 
+    struct ColorBox {
+        std::vector<Pixel> colors;
+    };
+
+    int channelValue(const Pixel& p, int channel) {
+        if (channel == 0) return p.r;
+        if (channel == 1) return p.g;
+        return p.b;
+    }
+
+    Pixel paletteAverage(const std::vector<Pixel>& colors) {
+        uint64_t r = 0, g = 0, b = 0;
+        for (const auto& p : colors) {
+            r += p.r;
+            g += p.g;
+            b += p.b;
+        }
+        const auto count = std::max<size_t>(1, colors.size());
+        return Pixel{
+            static_cast<uint8_t>(r / count),
+            static_cast<uint8_t>(g / count),
+            static_cast<uint8_t>(b / count),
+            255
+        };
+    }
+
+    std::vector<Pixel> buildSmartPalette(
+        const std::vector<Pixel>& pixels,
+        size_t maxColors
+    ) {
+        ColorBox initial;
+        for (const auto& p : pixels) {
+            if (!isTransparent(p)) initial.colors.push_back(p);
+        }
+        if (initial.colors.empty()) return {};
+        if (initial.colors.size() <= maxColors) return initial.colors;
+
+        std::vector<ColorBox> boxes;
+        boxes.push_back(std::move(initial));
+
+        while (boxes.size() < maxColors) {
+            size_t bestBox = boxes.size();
+            int bestRange = -1;
+            int bestChannel = 0;
+
+            for (size_t i = 0; i < boxes.size(); ++i) {
+                if (boxes[i].colors.size() < 2) continue;
+                int minV[3] = {255, 255, 255};
+                int maxV[3] = {0, 0, 0};
+
+                for (const auto& p : boxes[i].colors) {
+                    for (int c = 0; c < 3; ++c) {
+                        const int v = channelValue(p, c);
+                        minV[c] = std::min(minV[c], v);
+                        maxV[c] = std::max(maxV[c], v);
+                    }
+                }
+
+                for (int c = 0; c < 3; ++c) {
+                    const int range = maxV[c] - minV[c];
+                    if (range > bestRange) {
+                        bestRange = range;
+                        bestBox = i;
+                        bestChannel = c;
+                    }
+                }
+            }
+
+            if (bestBox == boxes.size() || bestRange <= 0) break;
+
+            auto colors = std::move(boxes[bestBox].colors);
+            std::sort(colors.begin(), colors.end(),
+                [bestChannel](const Pixel& a, const Pixel& b) {
+                    return channelValue(a, bestChannel) <
+                           channelValue(b, bestChannel);
+                });
+
+            const size_t middle = colors.size() / 2;
+            ColorBox left, right;
+            left.colors.assign(colors.begin(), colors.begin() + middle);
+            right.colors.assign(colors.begin() + middle, colors.end());
+
+            boxes[bestBox] = std::move(left);
+            boxes.push_back(std::move(right));
+        }
+
+        std::vector<Pixel> palette;
+        palette.reserve(boxes.size());
+        for (const auto& box : boxes) {
+            if (!box.colors.empty()) palette.push_back(paletteAverage(box.colors));
+        }
+        return palette;
+    }
+
+    int nearestPaletteColor(float r, float g, float b,
+                            const std::vector<Pixel>& palette) {
+        int best = 0;
+        float bestDistance = 1e30f;
+
+        for (size_t i = 0; i < palette.size(); ++i) {
+            const float dr = r - palette[i].r;
+            const float dg = g - palette[i].g;
+            const float db = b - palette[i].b;
+            const float distance =
+                0.30f * dr * dr + 0.59f * dg * dg + 0.11f * db * db;
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = static_cast<int>(i);
+            }
+        }
+        return best;
+    }
+
+    std::vector<int> mapToPalette(
+        const std::vector<Pixel>& pixels,
+        int width,
+        int height,
+        const std::vector<Pixel>& palette
+    ) {
+        std::vector<int> indices(pixels.size(), -1);
+        if (palette.empty()) return indices;
+
+        // Floyd-Steinberg error diffusion keeps gradients looking smooth even
+        // though the imported level uses a compact, reusable color palette.
+        std::vector<float> workR(pixels.size());
+        std::vector<float> workG(pixels.size());
+        std::vector<float> workB(pixels.size());
+
+        for (size_t i = 0; i < pixels.size(); ++i) {
+            workR[i] = pixels[i].r;
+            workG[i] = pixels[i].g;
+            workB[i] = pixels[i].b;
+        }
+
+        auto spread = [&](int x, int y, float er, float eg, float eb, float factor) {
+            if (x < 0 || y < 0 || x >= width || y >= height) return;
+            const size_t at = static_cast<size_t>(y * width + x);
+            if (isTransparent(pixels[at])) return;
+            workR[at] += er * factor;
+            workG[at] += eg * factor;
+            workB[at] += eb * factor;
+        };
+
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                const size_t at = static_cast<size_t>(y * width + x);
+                if (isTransparent(pixels[at])) continue;
+
+                const float r = std::clamp(workR[at], 0.f, 255.f);
+                const float g = std::clamp(workG[at], 0.f, 255.f);
+                const float b = std::clamp(workB[at], 0.f, 255.f);
+                const int selected = nearestPaletteColor(r, g, b, palette);
+                indices[at] = selected;
+
+                const Pixel& chosen = palette[static_cast<size_t>(selected)];
+                const float er = r - chosen.r;
+                const float eg = g - chosen.g;
+                const float eb = b - chosen.b;
+
+                spread(x + 1, y,     er, eg, eb, 7.f / 16.f);
+                spread(x - 1, y + 1, er, eg, eb, 3.f / 16.f);
+                spread(x,     y + 1, er, eg, eb, 5.f / 16.f);
+                spread(x + 1, y + 1, er, eg, eb, 1.f / 16.f);
+            }
+        }
+        return indices;
+    }
+
     Pixel averageRegion(
         const uint8_t* data,
         int channels,
@@ -141,56 +309,36 @@ namespace {
 
         image->release();
 
+        constexpr size_t SMART_PALETTE_SIZE = 24;
+        const auto palette = buildSmartPalette(pixels, SMART_PALETTE_SIZE);
+        const auto paletteIndices = mapToPalette(pixels, gridW, gridH, palette);
+
         int created = 0;
         auto layer = editor->m_editorLayer;
         const float originX = 120.f;
         const float originY = 120.f;
 
-        // Merge short horizontal runs of visually similar colors. Each run
-        // receives the weighted average of its source cells, not a coarse
-        // fixed color bucket, so subtle shades remain visible.
+        // Only combine adjacent cells that were assigned the exact same
+        // palette entry. This preserves palette boundaries and avoids muddy
+        // averaging between unrelated colors.
         for (int y = 0; y < gridH && created < MAX_OBJECTS; ++y) {
             int x = 0;
-
             while (x < gridW && created < MAX_OBJECTS) {
-                const Pixel first = pixels[static_cast<size_t>(y * gridW + x)];
-                if (isTransparent(first)) {
+                const size_t at = static_cast<size_t>(y * gridW + x);
+                const int paletteIndex = paletteIndices[at];
+
+                if (paletteIndex < 0) {
                     ++x;
                     continue;
                 }
 
-                uint64_t sumR = 0, sumG = 0, sumB = 0;
-                int run = 0;
-                int next = x;
-
-                while (next < gridW) {
-                    const Pixel candidate =
-                        pixels[static_cast<size_t>(y * gridW + next)];
-
-                    if (isTransparent(candidate) ||
-                        colorDistance(first, candidate) > MERGE_COLOR_DISTANCE) {
-                        break;
-                    }
-
-                    sumR += candidate.r;
-                    sumG += candidate.g;
-                    sumB += candidate.b;
+                int run = 1;
+                while (x + run < gridW &&
+                       paletteIndices[static_cast<size_t>(y * gridW + x + run)] == paletteIndex) {
                     ++run;
-                    ++next;
                 }
 
-                if (run == 0) {
-                    ++x;
-                    continue;
-                }
-
-                const Pixel merged{
-                    static_cast<uint8_t>(sumR / run),
-                    static_cast<uint8_t>(sumG / run),
-                    static_cast<uint8_t>(sumB / run),
-                    255
-                };
-
+                const Pixel color = palette[static_cast<size_t>(paletteIndex)];
                 auto object = GameObject::createWithKey(BLOCK_OBJECT_ID);
                 if (object) {
                     object->setPosition({
@@ -198,10 +346,7 @@ namespace {
                         originY + (gridH - y - 0.5f) * CELL_SIZE
                     });
                     object->setScaleX(static_cast<float>(run));
-
-                    // Set the Geometry Dash object color itself, not just
-                    // the temporary Cocos sprite tint.
-                    object->setObjectColor({merged.r, merged.g, merged.b});
+                    object->setObjectColor({color.r, color.g, color.b});
                     object->updateObjectEditorColor();
 
                     layer->addToSection(object);
@@ -210,7 +355,7 @@ namespace {
                     ++created;
                 }
 
-                x = next;
+                x += run;
             }
         }
 
@@ -218,8 +363,8 @@ namespace {
             "Photo Importer",
             fmt::format(
                 "Imported image as {} editable objects.\n\n"
-                "Color sampling: full RGB + area averaging. "
-                "Similar neighboring shades are gently merged to save objects.",
+                "Smart palette: {} colors with gradient dithering. "
+                "Area averaging and palette-aware merging are enabled.", created, palette.size(),
                 created
             ),
             "Nice!"
