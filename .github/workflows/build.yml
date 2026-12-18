@@ -41,7 +41,7 @@ jobs:
       - name: Download merged build
         uses: actions/download-artifact@v8
         with:
-          name: Build Output
+          name: s1nnrockk.photo-really-importer.geode
           path: release
 
       - name: Validate Geode packages
