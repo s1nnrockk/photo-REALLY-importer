@@ -5,6 +5,9 @@ on:
   push:
     branches: ["**"]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,3 +29,41 @@ jobs:
       - uses: geode-sdk/build-geode-mod-docker/merge@v1
         with:
           upload: true
+
+  release:
+    name: Publish verified .geode files
+    runs-on: ubuntu-latest
+    needs: [merge]
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    steps:
+      - name: Download merged build
+        uses: actions/download-artifact@v8
+        with:
+          name: Build Output
+          path: release
+
+      - name: Validate Geode packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t packages < <(find release -type f -name '*.geode' -size +0c)
+          if [ "${#packages[@]}" -eq 0 ]; then
+            echo "No non-empty .geode package found."
+            exit 1
+          fi
+          for package in "${packages[@]}"; do
+            echo "Checking $package"
+            unzip -t "$package" >/dev/null
+          done
+          printf 'Validated %s package(s).\n' "${#packages[@]}"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Photo REALLY Importer — build #${{ github.run_number }}
+          prerelease: true
+          generate_release_notes: true
+          files: release/**/*.geode
