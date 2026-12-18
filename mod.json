@@ -1,0 +1,15 @@
+{
+  "geode": "v6.1.0",
+  "gd": {
+    "win": "2.2091",
+    "android": "2.2091",
+    "mac": "2.2091",
+    "ios": "2.2091"
+  },
+  "id": "s1nnrockk.photo-really-importer",
+  "name": "Photo REALLY Importer",
+  "version": "v1.0.0",
+  "developer": "s1nnrockk",
+  "description": "Turn images into editable Geometry Dash objects.",
+  "repository": "https://github.com/s1nnrockk/photo-REALLY-importer"
+}
