@@ -256,7 +256,7 @@ namespace {
         if (!editor || !editor->m_editorLayer) return;
 
         auto image = new cocos2d::CCImage();
-        if (!image->initWithImageFile(path.string().c_str(), true)) {
+        if (!image->initWithImageFile(path.string().c_str())) {
             image->release();
             showImportError("Couldn't read this image. Try a PNG or JPG file.");
             return;
@@ -265,7 +265,7 @@ namespace {
         const int sourceW = static_cast<int>(image->getWidth());
         const int sourceH = static_cast<int>(image->getHeight());
         const auto* data = image->getData();
-        const int channels = image->getBitPerPixel() / 8;
+        const int channels = image->hasAlpha() ? 4 : 3;
 
         if (!data || sourceW <= 0 || sourceH <= 0 ||
             (channels != 3 && channels != 4)) {
